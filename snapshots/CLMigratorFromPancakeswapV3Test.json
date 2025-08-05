@@ -1,6 +1,6 @@
 {
   "CLMigratorBytecode size": "13782",
-  "testCLMigrateFromV3IncludingInit": "839793",
-  "testCLMigrateFromV3WithoutInit": "708840",
-  "testCLMigrateFromV3WithoutNativeToken": "752181"
+  "testCLMigrateFromV3IncludingInit": "823681",
+  "testCLMigrateFromV3WithoutInit": "686376",
+  "testCLMigrateFromV3WithoutNativeToken": "732229"
 }

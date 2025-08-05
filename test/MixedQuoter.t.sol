@@ -8,18 +8,16 @@ import {IPancakePair} from "../src/interfaces/external/IPancakePair.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {CLPositionManager} from "../src/pool-cl/CLPositionManager.sol";
-import {IVault} from "infinity-core/src/interfaces/IVault.sol";
-import {ICLPoolManager} from "infinity-core/src/pool-cl/interfaces/ICLPoolManager.sol";
-import {Vault} from "infinity-core/src/Vault.sol";
-import {CLPoolManager} from "infinity-core/src/pool-cl/CLPoolManager.sol";
-import {BinPoolManager} from "infinity-core/src/pool-bin/BinPoolManager.sol";
-import {IBinPoolManager} from "infinity-core/src/pool-bin/interfaces/IBinPoolManager.sol";
-import {PoolKey} from "infinity-core/src/types/PoolKey.sol";
-import {CLPoolParametersHelper} from "infinity-core/src/pool-cl/libraries/CLPoolParametersHelper.sol";
-import {Currency, CurrencyLibrary} from "infinity-core/src/types/Currency.sol";
-import {IPoolManager} from "infinity-core/src/interfaces/IPoolManager.sol";
-import {IHooks} from "infinity-core/src/interfaces/IHooks.sol";
-import {PoolId, PoolIdLibrary} from "infinity-core/src/types/PoolId.sol";
+import {IVault} from "v4-core/src/interfaces/IVault.sol";
+import {ICLPoolManager} from "v4-core/src/pool-cl/interfaces/ICLPoolManager.sol";
+import {Vault} from "v4-core/src/Vault.sol";
+import {CLPoolManager} from "v4-core/src/pool-cl/CLPoolManager.sol";
+import {PoolKey} from "v4-core/src/types/PoolKey.sol";
+import {CLPoolParametersHelper} from "v4-core/src/pool-cl/libraries/CLPoolParametersHelper.sol";
+import {Currency, CurrencyLibrary} from "v4-core/src/types/Currency.sol";
+import {IPoolManager} from "v4-core/src/interfaces/IPoolManager.sol";
+import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
+import {PoolId, PoolIdLibrary} from "v4-core/src/types/PoolId.sol";
 import {PosmTestSetup} from "./pool-cl/shared/PosmTestSetup.sol";
 import {Permit2ApproveHelper} from "./helpers/Permit2ApproveHelper.sol";
 import {IAllowanceTransfer} from "permit2/src/interfaces/IAllowanceTransfer.sol";
@@ -29,26 +27,16 @@ import {IMixedQuoter} from "../src/interfaces/IMixedQuoter.sol";
 import {MixedQuoter} from "../src/MixedQuoter.sol";
 import {IQuoter} from "../src/interfaces/IQuoter.sol";
 import {ICLQuoter} from "../src/pool-cl/interfaces/ICLQuoter.sol";
-import {IBinQuoter} from "../src/pool-bin/interfaces/IBinQuoter.sol";
 import {MixedQuoterActions} from "../src/libraries/MixedQuoterActions.sol";
 import {IPancakeFactory} from "../src/interfaces/external/IPancakeFactory.sol";
 import {IPancakeV3Factory} from "../src/interfaces/external/IPancakeV3Factory.sol";
 import {ICLQuoter} from "../src/pool-cl/interfaces/ICLQuoter.sol";
 import {CLQuoter} from "../src/pool-cl/lens/CLQuoter.sol";
-import {BinPositionManager} from "../src/pool-bin/BinPositionManager.sol";
-import {IBinPositionManager} from "../src/pool-bin/interfaces/IBinPositionManager.sol";
-import {IBinQuoter, BinQuoter} from "../src/pool-bin/lens/BinQuoter.sol";
-import {BinPoolParametersHelper} from "infinity-core/src/pool-bin/libraries/BinPoolParametersHelper.sol";
-import {BinLiquidityHelper} from "./pool-bin/helper/BinLiquidityHelper.sol";
 import {Plan, Planner} from "../src/libraries/Planner.sol";
 import {Actions} from "../src/libraries/Actions.sol";
-import {DeployStableSwapHelper} from "./helpers/DeployStableSwapHelper.sol";
-import {IStableSwapFactory} from "../src/interfaces/external/IStableSwapFactory.sol";
-import {IStableSwap} from "../src/interfaces/external/IStableSwap.sol";
 import {IWETH9} from "../src/interfaces/external/IWETH9.sol";
-import {MockInfinityRouter} from "./mocks/MockInfinityRouter.sol";
+import {MockV4Router} from "./mocks/MockV4Router.sol";
 import {ICLRouterBase} from "../src/pool-cl/interfaces/ICLRouterBase.sol";
-import {IBinRouterBase} from "../src/pool-bin/interfaces/IBinRouterBase.sol";
 import {ActionConstants} from "../src/libraries/ActionConstants.sol";
 import {V3SmartRouterHelper} from "../src/libraries/external/V3SmartRouterHelper.sol";
 import {MixedQuoterRecorder} from "../src/libraries/MixedQuoterRecorder.sol";
@@ -58,13 +46,10 @@ contract MixedQuoterTest is
     Test,
     OldVersionHelper,
     PosmTestSetup,
-    Permit2ApproveHelper,
-    BinLiquidityHelper,
-    DeployStableSwapHelper
+    Permit2ApproveHelper
 {
     using SafeCast for *;
     using CLPoolParametersHelper for bytes32;
-    using BinPoolParametersHelper for bytes32;
 
     error ContractSizeTooLarge(uint256 diff);
 
@@ -79,7 +64,7 @@ contract MixedQuoterTest is
     MockERC20 token4;
     MockERC20 token5;
 
-    MockInfinityRouter infinityRouter;
+    MockV4Router v4Router;
 
     IVault vault;
     ICLPoolManager clPoolManager;
@@ -93,23 +78,13 @@ contract MixedQuoterTest is
     IV3NonfungiblePositionManager v3Nfpm;
     PancakeV3Router v3Router;
 
-    IStableSwapFactory stableSwapFactory;
-    IStableSwap stableSwapPair;
-
-    IBinPoolManager binPoolManager;
-    BinPositionManager binPm;
     ICLQuoter clQuoter;
-    IBinQuoter binQuoter;
     MixedQuoter mixedQuoter;
 
     PoolId poolId;
     PoolKey poolKey;
     PoolKey poolKeyWithNativeToken;
     PoolKey poolKeyWithWETH;
-
-    bytes32 binPoolParam;
-
-    PoolKey binPoolKey;
 
     Plan plan;
 
@@ -126,16 +101,13 @@ contract MixedQuoterTest is
         deployPosmHookSavesDelta();
         (vault, clPoolManager, poolKey, poolId) = createFreshPool(IHooks(address(hook)), 3000, SQRT_RATIO_1_1);
 
-        binPoolManager = new BinPoolManager(vault);
-        vault.registerApp(address(binPoolManager));
-
-        infinityRouter = new MockInfinityRouter(vault, clPoolManager, binPoolManager);
-        MockERC20(Currency.unwrap(poolKey.currency0)).approve(address(infinityRouter), type(uint256).max);
-        MockERC20(Currency.unwrap(poolKey.currency1)).approve(address(infinityRouter), type(uint256).max);
-        token2.approve(address(infinityRouter), type(uint256).max);
-        token3.approve(address(infinityRouter), type(uint256).max);
-        token4.approve(address(infinityRouter), type(uint256).max);
-        token5.approve(address(infinityRouter), type(uint256).max);
+        v4Router = new MockV4Router(vault, clPoolManager);
+        MockERC20(Currency.unwrap(poolKey.currency0)).approve(address(v4Router), type(uint256).max);
+        MockERC20(Currency.unwrap(poolKey.currency1)).approve(address(v4Router), type(uint256).max);
+        token2.approve(address(v4Router), type(uint256).max);
+        token3.approve(address(v4Router), type(uint256).max);
+        token4.approve(address(v4Router), type(uint256).max);
+        token5.approve(address(v4Router), type(uint256).max);
 
         currency0 = poolKey.currency0;
         currency1 = poolKey.currency1;
@@ -143,19 +115,7 @@ contract MixedQuoterTest is
         token1 = MockERC20(Currency.unwrap(currency1));
         deployAndApprovePosm(vault, clPoolManager);
 
-        binPm = new BinPositionManager(vault, binPoolManager, permit2, IWETH9(_WETH9));
-
         clQuoter = new CLQuoter(address(clPoolManager));
-        binQuoter = new BinQuoter(address(binPoolManager));
-
-        binPoolKey = PoolKey({
-            currency0: Currency.wrap(address(token3)),
-            currency1: Currency.wrap(address(token4)),
-            hooks: IHooks(address(0)),
-            poolManager: binPoolManager,
-            fee: uint24(3000), // 3000 = 0.3%
-            parameters: binPoolParam.setBinStep(10) // binStep
-        });
 
         poolKeyWithNativeToken = poolKey;
         poolKeyWithNativeToken.currency0 = Currency.wrap(address(0));
@@ -230,28 +190,13 @@ contract MixedQuoterTest is
         _mintV2Liquidity(v2Pair);
         _mintV2Liquidity(v2PairWithoutNativeToken);
 
-        // set stable swap
-        stableSwapFactory = IStableSwapFactory(deployStableSwap(address(this)));
-        stableSwapFactory.createSwapPair(address(token1), address(token2), 1000, 4000000, 5000000000);
-        IStableSwapFactory.StableSwapPairInfo memory ssPairInfo =
-            stableSwapFactory.getPairInfo(address(token1), address(token2));
-        stableSwapPair = IStableSwap(ssPairInfo.swapContract);
-        token1.approve(address(stableSwapPair), type(uint256).max);
-        token2.approve(address(stableSwapPair), type(uint256).max);
-        uint256[2] memory liquidityAmounts;
-        liquidityAmounts[0] = 10 ether;
-        liquidityAmounts[1] = 10 ether;
-        stableSwapPair.add_liquidity(liquidityAmounts, 0);
-
         // deploy mixed quoter
         mixedQuoter = new MixedQuoter(
             // v3Deployer,
             address(v3Factory),
             address(v2Factory),
-            address(stableSwapFactory),
             address(weth),
-            clQuoter,
-            binQuoter
+            clQuoter
         );
 
         seedBalance(address(this));
@@ -265,18 +210,6 @@ contract MixedQuoterTest is
         mintWithNative(0, poolKeyWithNativeToken, -300, 300, 1000 ether, address(this), ZERO_BYTES);
 
         mint(poolKeyWithWETH, -300, 300, 1000 ether, address(this), ZERO_BYTES);
-
-        // mint some liquidity to the bin pool
-        binPoolManager.initialize(binPoolKey, activeId);
-        permit2Approve(address(this), permit2, address(token3), address(binPm));
-        permit2Approve(address(this), permit2, address(token4), address(binPm));
-
-        uint24[] memory binIds = getBinIds(activeId, 3);
-        IBinPositionManager.BinAddLiquidityParams memory addParams;
-        addParams = _getAddParams(binPoolKey, binIds, 10 ether, 10 ether, activeId, address(this));
-        Plan memory planner = Planner.init().add(Actions.BIN_ADD_LIQUIDITY, abi.encode(addParams));
-        bytes memory payload = planner.finalizeModifyLiquidityWithClose(binPoolKey);
-        binPm.modifyLiquidities(payload, block.timestamp + 1);
     }
 
     function test_bytecodeSize() public {
@@ -285,168 +218,6 @@ contract MixedQuoterTest is
         if (address(mixedQuoter).code.length > 24576) {
             revert ContractSizeTooLarge(address(mixedQuoter).code.length - 24576);
         }
-    }
-
-    function testQuoteExactInputSingleStable() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token1);
-        paths[1] = address(token2);
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 999499143496490285);
-        assertGt(gasEstimate, 40000);
-        assertLt(gasEstimate, 50000);
-    }
-
-    function test_quoteMixedExactInputSharedContext_SS2_revert_INVALID_SWAP_DIRECTION() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token1);
-        paths[1] = address(token2);
-
-        address[] memory paths2 = new address[](2);
-        paths2[0] = address(token2);
-        paths2[1] = address(token1);
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-
-        // path 1: (0.5)token1 -> token2
-        // path 2: (0.5)token1 -> token2
-        bytes[] memory multicallBytes = new bytes[](2);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, 0.5 ether
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths2, actions, params, 0.5 ether
-        );
-        vm.expectRevert(MixedQuoterRecorder.INVALID_SWAP_DIRECTION.selector);
-        mixedQuoter.multicall(multicallBytes);
-    }
-
-    function test_quoteMixedExactInputSharedContext_SS2() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token1);
-        paths[1] = address(token2);
-        bool isZeroForOne = token1 < token2;
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-
-        // swap 0.5 ether
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 0.5 ether);
-        uint256 swapPath1Output = amountOut;
-
-        // swap 1 ether
-        (amountOut, gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-        uint256 swapPath2Output = amountOut - swapPath1Output;
-
-        // path 1: (0.5)token1 -> token2
-        // path 2: (0.5)token1 -> token2
-        bytes[] memory multicallBytes = new bytes[](2);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, 0.5 ether
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, 0.5 ether
-        );
-        bytes[] memory results = mixedQuoter.multicall(multicallBytes);
-
-        (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
-        (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
-        assertEq(amountOutOfRoute1, swapPath1Output);
-        assertEq(amountOutOfRoute2, swapPath2Output);
-
-        // swap 0.5 ether in stable swap
-        uint256 route1TokenOutBalanceBefore = token2.balanceOf(address(this));
-        stableSwapPair.exchange(isZeroForOne ? 0 : 1, isZeroForOne ? 1 : 0, 0.5 ether, 0);
-        uint256 route1TokenOutBalanceAfter = token2.balanceOf(address(this));
-        assertEq(route1TokenOutBalanceAfter - route1TokenOutBalanceBefore, amountOutOfRoute1);
-
-        // swap 0.5 ether in stable swap
-        uint256 route2TokenOutBalanceBefore = token2.balanceOf(address(this));
-        stableSwapPair.exchange(isZeroForOne ? 0 : 1, isZeroForOne ? 1 : 0, 0.5 ether, 0);
-        uint256 route2TokenOutBalanceAfter = token2.balanceOf(address(this));
-        // not exactly equal , but difference is very small, less than 1/1000000
-        assertApproxEqRel(route2TokenOutBalanceAfter - route2TokenOutBalanceBefore, amountOutOfRoute2, 1e18 / 1000000);
-    }
-
-    function testFuzz_quoteMixedExactInputSharedContext_SS2(uint8 firstSwapPercent, bool isZeroForOne) public {
-        uint256 OneHundredPercent = type(uint8).max;
-        vm.assume(firstSwapPercent > 0 && firstSwapPercent < OneHundredPercent);
-        uint256 totalSwapAmount = 1 ether;
-        uint128 firstSwapAmount = uint128((totalSwapAmount * firstSwapPercent) / OneHundredPercent);
-        uint128 secondSwapAmount = uint128(totalSwapAmount - firstSwapAmount);
-        (MockERC20 token0OfSS, MockERC20 token1OfSS) =
-            address(token1) < address(token2) ? (token1, token2) : (token2, token1);
-
-        address[] memory paths = new address[](2);
-        if (isZeroForOne) {
-            paths[0] = address(token0OfSS);
-            paths[1] = address(token1OfSS);
-        } else {
-            paths[0] = address(token1OfSS);
-            paths[1] = address(token0OfSS);
-        }
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-
-        bytes[] memory multicallBytes = new bytes[](2);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, firstSwapAmount
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, secondSwapAmount
-        );
-        bytes[] memory results = mixedQuoter.multicall(multicallBytes);
-
-        (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
-        (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
-
-        // first swap in stable swap
-        uint256 route1TokenOutBalanceBefore;
-        if (isZeroForOne) {
-            route1TokenOutBalanceBefore = token1OfSS.balanceOf(address(this));
-        } else {
-            route1TokenOutBalanceBefore = token0OfSS.balanceOf(address(this));
-        }
-        stableSwapPair.exchange(isZeroForOne ? 0 : 1, isZeroForOne ? 1 : 0, firstSwapAmount, 0);
-        uint256 route1TokenOutBalanceAfter;
-        if (isZeroForOne) {
-            route1TokenOutBalanceAfter = token1OfSS.balanceOf(address(this));
-        } else {
-            route1TokenOutBalanceAfter = token0OfSS.balanceOf(address(this));
-        }
-        assertEq(route1TokenOutBalanceAfter - route1TokenOutBalanceBefore, amountOutOfRoute1);
-
-        // second swap in stable swap
-        uint256 route2TokenOutBalanceBefore;
-        if (isZeroForOne) {
-            route2TokenOutBalanceBefore = token1OfSS.balanceOf(address(this));
-        } else {
-            route2TokenOutBalanceBefore = token0OfSS.balanceOf(address(this));
-        }
-        stableSwapPair.exchange(isZeroForOne ? 0 : 1, isZeroForOne ? 1 : 0, secondSwapAmount, 0);
-        uint256 route2TokenOutBalanceAfter;
-        if (isZeroForOne) {
-            route2TokenOutBalanceAfter = token1OfSS.balanceOf(address(this));
-        } else {
-            route2TokenOutBalanceAfter = token0OfSS.balanceOf(address(this));
-        }
-        // not exactly equal , but difference is very small, less than 1/1000000
-        assertApproxEqRel(route2TokenOutBalanceAfter - route2TokenOutBalanceBefore, amountOutOfRoute2, 1e18 / 1000000);
     }
 
     function testQuoteExactInputSingleV2() public {
@@ -828,17 +599,17 @@ contract MixedQuoterTest is
         assertLe(diff, 2);
     }
 
-    function testInfiCLquoteExactInputSingle_ZeroForOne() public {
+    function testV4CLquoteExactInputSingle_ZeroForOne() public {
         address[] memory paths = new address[](2);
         paths[0] = address(Currency.unwrap(poolKey.currency0));
         paths[1] = address(Currency.unwrap(poolKey.currency1));
 
         bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](1);
         params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
+            abi.encode(IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
 
         (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
 
@@ -858,17 +629,17 @@ contract MixedQuoterTest is
         assertLt(_gasEstimate, 90000);
     }
 
-    function test_quoteMixedExactInputSharedContext_InfiCL() public {
+    function test_quoteMixedExactInputSharedContext_V4CL() public {
         address[] memory paths = new address[](2);
         paths[0] = address(token0);
         paths[1] = address(token1);
 
         bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](1);
         params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
+            abi.encode(IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
         // swap 0.5 ether
         (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 0.5 ether);
         assertEq(amountOut, 498417179678643398);
@@ -905,20 +676,20 @@ contract MixedQuoterTest is
         plan = plan.add(Actions.CL_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams1));
         bytes memory swapData1 = plan.finalizeSwap(poolKey.currency0, poolKey.currency1, ActionConstants.MSG_SENDER);
         uint256 route1Token1BalanceBefore = poolKey.currency1.balanceOf(address(this));
-        infinityRouter.executeActions(swapData1);
+        v4Router.executeActions(swapData1);
         uint256 route1Token1BalanceAfter = poolKey.currency1.balanceOf(address(this));
 
         uint256 route1Token1Received = route1Token1BalanceAfter - route1Token1BalanceBefore;
         assertEq(route1Token1Received, swapPath1Output);
 
-        // swap another 0.5 ether in infinity cl pool
+        // swap another 0.5 ether in v4 cl pool
         ICLRouterBase.CLSwapExactInputSingleParams memory swapParams2 =
             ICLRouterBase.CLSwapExactInputSingleParams(poolKey, true, 0.5 ether, 0, ZERO_BYTES);
         plan = Planner.init();
         plan = plan.add(Actions.CL_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams2));
         bytes memory swapData2 = plan.finalizeSwap(poolKey.currency0, poolKey.currency1, ActionConstants.MSG_SENDER);
         uint256 route2Token1BalanceBefore = poolKey.currency1.balanceOf(address(this));
-        infinityRouter.executeActions(swapData2);
+        v4Router.executeActions(swapData2);
         uint256 route2Token1BalanceAfter = poolKey.currency1.balanceOf(address(this));
 
         uint256 route2Token1Received = route2Token1BalanceAfter - route2Token1BalanceBefore;
@@ -926,7 +697,7 @@ contract MixedQuoterTest is
         assertEq(route2Token1Received, swapPath2Output - 1);
     }
 
-    function testFuzz_quoteMixedExactInputSharedContext_InfiCL(uint8 firstSwapPercent, bool isZeroForOne) public {
+    function testFuzz_quoteMixedExactInputSharedContext_V4CL(uint8 firstSwapPercent, bool isZeroForOne) public {
         uint256 OneHundredPercent = type(uint8).max;
         vm.assume(firstSwapPercent > 0 && firstSwapPercent < OneHundredPercent);
         uint256 totalSwapAmount = 1 ether;
@@ -943,11 +714,11 @@ contract MixedQuoterTest is
         }
 
         bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](1);
         params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
+            abi.encode(IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
 
         bytes[] memory multicallBytes = new bytes[](2);
         multicallBytes[0] = abi.encodeWithSelector(
@@ -961,7 +732,7 @@ contract MixedQuoterTest is
         (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
         (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
 
-        // first swap in infinity cl pool
+        // first swap in v4 cl pool
         ICLRouterBase.CLSwapExactInputSingleParams memory swapParams1 =
             ICLRouterBase.CLSwapExactInputSingleParams(poolKey, isZeroForOne, firstSwapAmount, 0, ZERO_BYTES);
 
@@ -978,7 +749,7 @@ contract MixedQuoterTest is
         } else {
             route1TokenOutBalanceBefore = poolKey.currency0.balanceOf(address(this));
         }
-        infinityRouter.executeActions(swapData1);
+        v4Router.executeActions(swapData1);
         uint256 route1TokenOutBalanceAfter;
         if (isZeroForOne) {
             route1TokenOutBalanceAfter = poolKey.currency1.balanceOf(address(this));
@@ -989,7 +760,7 @@ contract MixedQuoterTest is
         uint256 route1TokenOutReceived = route1TokenOutBalanceAfter - route1TokenOutBalanceBefore;
         assertEq(route1TokenOutReceived, amountOutOfRoute1);
 
-        // second swap in infinity cl pool
+        // second swap in v4 cl pool
         ICLRouterBase.CLSwapExactInputSingleParams memory swapParams2 =
             ICLRouterBase.CLSwapExactInputSingleParams(poolKey, isZeroForOne, secondSwapAmount, 0, ZERO_BYTES);
         plan = Planner.init();
@@ -1006,7 +777,7 @@ contract MixedQuoterTest is
         } else {
             route2TokenOutBalanceBefore = poolKey.currency0.balanceOf(address(this));
         }
-        infinityRouter.executeActions(swapData2);
+        v4Router.executeActions(swapData2);
         uint256 route2TokenOutBalanceAfter;
         if (isZeroForOne) {
             route2TokenOutBalanceAfter = poolKey.currency1.balanceOf(address(this));
@@ -1018,17 +789,17 @@ contract MixedQuoterTest is
         assertEq(route2TokenOutReceived, amountOutOfRoute2);
     }
 
-    function testInfiCLquoteExactInputSingle_OneForZero() public {
+    function testV4CLquoteExactInputSingle_OneForZero() public {
         address[] memory paths = new address[](2);
         paths[0] = address(Currency.unwrap(poolKey.currency1));
         paths[1] = address(Currency.unwrap(poolKey.currency0));
 
         bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](1);
         params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
+            abi.encode(IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
 
         (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
 
@@ -1048,7 +819,7 @@ contract MixedQuoterTest is
         assertLt(_gasEstimate, 90000);
     }
 
-    function testInfiCLquoteExactInputSingle_ZeroForOne_WETHPair() public {
+    function testV4CLquoteExactInputSingle_ZeroForOne_WETHPair() public {
         address[] memory paths = new address[](2);
         if (address(weth) < address(token2)) {
             paths[0] = address(weth);
@@ -1059,11 +830,11 @@ contract MixedQuoterTest is
         }
 
         bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](1);
         params[0] = abi.encode(
-            IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKeyWithWETH, hookData: ZERO_BYTES})
+            IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKeyWithWETH, hookData: ZERO_BYTES})
         );
 
         (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
@@ -1084,442 +855,9 @@ contract MixedQuoterTest is
         assertLt(_gasEstimate, 90000);
     }
 
-    function testBinQuoteExactInputSingle_ZeroForOne() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token3);
-        paths[1] = address(token4);
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: binPoolKey, hookData: ZERO_BYTES}));
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 997000000000000000);
-
-        (uint256 _amountOut, uint256 _gasEstimate) = binQuoter.quoteExactInputSingle(
-            IQuoter.QuoteExactSingleParams({
-                poolKey: binPoolKey,
-                zeroForOne: true,
-                exactAmount: 1 ether,
-                hookData: ZERO_BYTES
-            })
-        );
-        assertEq(_amountOut, amountOut);
-        assertEq(_gasEstimate, gasEstimate);
-        assertGt(_gasEstimate, 40000);
-        assertLt(_gasEstimate, 50000);
-    }
-
-    function test_quoteMixedExactInputSharedContext_InfiBin() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token3);
-        paths[1] = address(token4);
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: binPoolKey, hookData: ZERO_BYTES}));
-        // swap 0.5 ether
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 0.5 ether);
-        uint256 swapPath1Output = amountOut;
-
-        // swap 1 ether
-        (amountOut, gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-        uint256 swapPath2Output = amountOut - swapPath1Output;
-
-        bytes[] memory multicallBytes = new bytes[](2);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, 0.5 ether
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, 0.5 ether
-        );
-        bytes[] memory results = mixedQuoter.multicall(multicallBytes);
-
-        (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
-        (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
-        assertEq(amountOutOfRoute1, swapPath1Output);
-        assertEq(amountOutOfRoute2, swapPath2Output);
-
-        // swap 0.5 ether in infinity bin pool
-        IBinRouterBase.BinSwapExactInputSingleParams memory swapParams1 =
-            IBinRouterBase.BinSwapExactInputSingleParams(binPoolKey, true, 0.5 ether, 0, ZERO_BYTES);
-        plan = plan.add(Actions.BIN_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams1));
-        bytes memory swapData1 =
-            plan.finalizeSwap(binPoolKey.currency0, binPoolKey.currency1, ActionConstants.MSG_SENDER);
-        uint256 route1TokenOutBalanceBefore = binPoolKey.currency1.balanceOf(address(this));
-        infinityRouter.executeActions(swapData1);
-        uint256 route1TokenOutBalanceAfter = binPoolKey.currency1.balanceOf(address(this));
-
-        uint256 route1TokenOutReceived = route1TokenOutBalanceAfter - route1TokenOutBalanceBefore;
-        assertEq(route1TokenOutReceived, amountOutOfRoute1);
-
-        // swap another 0.5 ether in infinity bin pool
-        IBinRouterBase.BinSwapExactInputSingleParams memory swapParams2 =
-            IBinRouterBase.BinSwapExactInputSingleParams(binPoolKey, true, 0.5 ether, 0, ZERO_BYTES);
-        plan = Planner.init();
-        plan = plan.add(Actions.BIN_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams2));
-        bytes memory swapData2 =
-            plan.finalizeSwap(binPoolKey.currency0, binPoolKey.currency1, ActionConstants.MSG_SENDER);
-        uint256 route2TokenOutBalanceBefore = binPoolKey.currency1.balanceOf(address(this));
-        infinityRouter.executeActions(swapData2);
-        uint256 route2TokenOutBalanceAfter = binPoolKey.currency1.balanceOf(address(this));
-
-        uint256 route2TokenOutReceived = route2TokenOutBalanceAfter - route2TokenOutBalanceBefore;
-        assertEq(route2TokenOutReceived, amountOutOfRoute2);
-    }
-
-    function testFuzz_quoteMixedExactInputSharedContext_InfiBin(uint8 firstSwapPercent, bool isZeroForOne) public {
-        uint256 OneHundredPercent = type(uint8).max;
-        vm.assume(firstSwapPercent > 0 && firstSwapPercent < OneHundredPercent);
-        uint256 totalSwapAmount = 1 ether;
-        uint128 firstSwapAmount = uint128((totalSwapAmount * firstSwapPercent) / OneHundredPercent);
-        uint128 secondSwapAmount = uint128(totalSwapAmount - firstSwapAmount);
-
-        address[] memory paths = new address[](2);
-        if (isZeroForOne) {
-            paths[0] = address(token3);
-            paths[1] = address(token4);
-        } else {
-            paths[0] = address(token4);
-            paths[1] = address(token3);
-        }
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: binPoolKey, hookData: ZERO_BYTES}));
-
-        bytes[] memory multicallBytes = new bytes[](2);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, firstSwapAmount
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths, actions, params, secondSwapAmount
-        );
-        bytes[] memory results = mixedQuoter.multicall(multicallBytes);
-
-        (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
-        (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
-
-        // first swap in infinity bin pool
-        IBinRouterBase.BinSwapExactInputSingleParams memory swapParams1 =
-            IBinRouterBase.BinSwapExactInputSingleParams(binPoolKey, isZeroForOne, firstSwapAmount, 0, ZERO_BYTES);
-
-        plan = plan.add(Actions.BIN_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams1));
-        bytes memory swapData1;
-        if (isZeroForOne) {
-            swapData1 = plan.finalizeSwap(binPoolKey.currency0, binPoolKey.currency1, ActionConstants.MSG_SENDER);
-        } else {
-            swapData1 = plan.finalizeSwap(binPoolKey.currency1, binPoolKey.currency0, ActionConstants.MSG_SENDER);
-        }
-        uint256 route1TokenOutBalanceBefore;
-        if (isZeroForOne) {
-            route1TokenOutBalanceBefore = binPoolKey.currency1.balanceOf(address(this));
-        } else {
-            route1TokenOutBalanceBefore = binPoolKey.currency0.balanceOf(address(this));
-        }
-        infinityRouter.executeActions(swapData1);
-        uint256 route1TokenOutBalanceAfter;
-        if (isZeroForOne) {
-            route1TokenOutBalanceAfter = binPoolKey.currency1.balanceOf(address(this));
-        } else {
-            route1TokenOutBalanceAfter = binPoolKey.currency0.balanceOf(address(this));
-        }
-
-        uint256 route1TokenOutReceived = route1TokenOutBalanceAfter - route1TokenOutBalanceBefore;
-        assertEq(route1TokenOutReceived, amountOutOfRoute1);
-
-        // second swap in infinity bin pool
-        IBinRouterBase.BinSwapExactInputSingleParams memory swapParams2 =
-            IBinRouterBase.BinSwapExactInputSingleParams(binPoolKey, isZeroForOne, secondSwapAmount, 0, ZERO_BYTES);
-        plan = Planner.init();
-        plan = plan.add(Actions.BIN_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams2));
-        bytes memory swapData2;
-        if (isZeroForOne) {
-            swapData2 = plan.finalizeSwap(binPoolKey.currency0, binPoolKey.currency1, ActionConstants.MSG_SENDER);
-        } else {
-            swapData2 = plan.finalizeSwap(binPoolKey.currency1, binPoolKey.currency0, ActionConstants.MSG_SENDER);
-        }
-        uint256 route2TokenOutBalanceBefore;
-        if (isZeroForOne) {
-            route2TokenOutBalanceBefore = binPoolKey.currency1.balanceOf(address(this));
-        } else {
-            route2TokenOutBalanceBefore = binPoolKey.currency0.balanceOf(address(this));
-        }
-        infinityRouter.executeActions(swapData2);
-        uint256 route2TokenOutBalanceAfter;
-        if (isZeroForOne) {
-            route2TokenOutBalanceAfter = binPoolKey.currency1.balanceOf(address(this));
-        } else {
-            route2TokenOutBalanceAfter = binPoolKey.currency0.balanceOf(address(this));
-        }
-
-        uint256 route2TokenOutReceived = route2TokenOutBalanceAfter - route2TokenOutBalanceBefore;
-        assertEq(route2TokenOutReceived, amountOutOfRoute2);
-    }
-
-    function testBinQuoteExactInputSingle_OneForZero() public {
-        address[] memory paths = new address[](2);
-        paths[0] = address(token4);
-        paths[1] = address(token3);
-
-        bytes memory actions = new bytes(1);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](1);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: binPoolKey, hookData: ZERO_BYTES}));
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 997000000000000000);
-
-        (uint256 _amountOut, uint256 _gasEstimate) = binQuoter.quoteExactInputSingle(
-            IQuoter.QuoteExactSingleParams({
-                poolKey: binPoolKey,
-                zeroForOne: false,
-                exactAmount: 1 ether,
-                hookData: ZERO_BYTES
-            })
-        );
-        assertEq(_amountOut, amountOut);
-        assertEq(_gasEstimate, gasEstimate);
-        assertGt(_gasEstimate, 40000);
-        assertLt(_gasEstimate, 50000);
-    }
-
-    // route 1: path 1: token0 -> token1 -> token2 -> weth, cl pool -> ss pool -> v3 pool
-    // route 2: path 2:  token0 -> token1 -> token2 -> weth, cl pool -> ss pool -> v2 pool
-    // route 2: path 3:  token2 -> weth, v2 pool
-    function test_quoteMixedExactInputSharedContext_multi_route() public {
-        // path: token0 -> token1 -> token2 -> weth
-        address[] memory paths1 = new address[](4);
-        paths1[0] = address(token0);
-        paths1[1] = address(token1);
-        paths1[2] = address(token2);
-        paths1[3] = address(weth);
-        // cl pool -> ss pool -> v3 pool
-        bytes memory actions1 = new bytes(3);
-        actions1[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
-        actions1[1] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-        actions1[2] = bytes1(uint8(MixedQuoterActions.V3_EXACT_INPUT_SINGLE));
-        bytes[] memory params1 = new bytes[](3);
-        params1[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
-        params1[1] = new bytes(0);
-        uint24 fee = 500;
-        params1[2] = abi.encode(fee);
-
-        // path: token0 -> token1 -> token2 -> weth
-        address[] memory paths2 = new address[](4);
-        paths2[0] = address(token0);
-        paths2[1] = address(token1);
-        paths2[2] = address(token2);
-        paths2[3] = address(weth);
-        // cl pool -> ss pool -> v2 pool
-        bytes memory actions2 = new bytes(3);
-        actions2[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
-        actions2[1] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-        actions2[2] = bytes1(uint8(MixedQuoterActions.V2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params2 = new bytes[](3);
-        params2[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
-        params2[1] = new bytes(0);
-        params2[2] = new bytes(0);
-
-        // path: token2 -> weth
-        address[] memory paths3 = new address[](2);
-        paths3[0] = address(token2);
-        paths3[1] = address(weth);
-        // v2 pool
-        bytes memory actions3 = new bytes(1);
-        actions3[0] = bytes1(uint8(MixedQuoterActions.V2_EXACT_INPUT_SINGLE));
-        bytes[] memory params3 = new bytes[](1);
-        params3[0] = new bytes(0);
-
-        bytes[] memory multicallBytes = new bytes[](3);
-        multicallBytes[0] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths1, actions1, params1, 1 ether
-        );
-        multicallBytes[1] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths2, actions2, params2, 1 ether
-        );
-        multicallBytes[2] = abi.encodeWithSelector(
-            IMixedQuoter.quoteMixedExactInputSharedContext.selector, paths3, actions3, params3, 1 ether
-        );
-        bytes[] memory results = mixedQuoter.multicall(multicallBytes);
-
-        (uint256 amountOutOfRoute1,) = abi.decode(results[0], (uint256, uint256));
-        (uint256 amountOutOfRoute2,) = abi.decode(results[1], (uint256, uint256));
-        (uint256 amountOutOfRoute3,) = abi.decode(results[2], (uint256, uint256));
-
-        // route 1: path 1: token0 -> token1 -> token2 -> weth, cl pool -> ss pool -> v3 pool
-        uint256 route1Token1BalanceBefore = token1.balanceOf(address(this));
-        // swap 1 ether in infinity cl pool
-        ICLRouterBase.CLSwapExactInputSingleParams memory swapParams1 =
-            ICLRouterBase.CLSwapExactInputSingleParams(poolKey, true, 1 ether, 0, ZERO_BYTES);
-        plan = plan.add(Actions.CL_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams1));
-        bytes memory swapData1 = plan.finalizeSwap(poolKey.currency0, poolKey.currency1, ActionConstants.MSG_SENDER);
-        infinityRouter.executeActions(swapData1);
-        uint256 route1Token1BalanceAfter = token1.balanceOf(address(this));
-        uint256 route1Token1Received = route1Token1BalanceAfter - route1Token1BalanceBefore;
-
-        // swap route1Token1Received in ss pool
-        uint256 route1Token2BalanceBefore = token2.balanceOf(address(this));
-        bool isZeroForOneOfRout1SS = address(token1) < address(token2);
-        stableSwapPair.exchange(isZeroForOneOfRout1SS ? 0 : 1, isZeroForOneOfRout1SS ? 1 : 0, route1Token1Received, 0);
-        uint256 route1Token2BalanceAfter = token2.balanceOf(address(this));
-        uint256 route1Token2Received = route1Token2BalanceAfter - route1Token2BalanceBefore;
-
-        // swap route1Token2Received in v3 pool
-        uint256 route1WethBalanceBefore = weth.balanceOf(address(this));
-        PancakeV3Router.ExactInputSingleParams memory swapParams2 = PancakeV3Router.ExactInputSingleParams({
-            tokenIn: address(token2),
-            tokenOut: address(weth),
-            fee: fee,
-            recipient: address(this),
-            deadline: block.timestamp + 300,
-            amountIn: route1Token2Received,
-            amountOutMinimum: 0,
-            sqrtPriceLimitX96: 0
-        });
-        v3Router.exactInputSingle(swapParams2);
-        uint256 route1WethBalanceAfter = weth.balanceOf(address(this));
-        uint256 route1WethReceived = route1WethBalanceAfter - route1WethBalanceBefore;
-        assertEq(route1WethReceived, amountOutOfRoute1);
-
-        // route 2: path 2: token0 -> token1 -> token2 -> weth, cl pool -> ss pool -> v2 pool
-        uint256 route2Token1BalanceBefore = token1.balanceOf(address(this));
-        // swap 1 ether in infinity cl pool
-        ICLRouterBase.CLSwapExactInputSingleParams memory swapParams3 =
-            ICLRouterBase.CLSwapExactInputSingleParams(poolKey, true, 1 ether, 0, ZERO_BYTES);
-        plan = Planner.init();
-        plan = plan.add(Actions.CL_SWAP_EXACT_IN_SINGLE, abi.encode(swapParams3));
-        bytes memory swapData3 = plan.finalizeSwap(poolKey.currency0, poolKey.currency1, ActionConstants.MSG_SENDER);
-        infinityRouter.executeActions(swapData3);
-        uint256 route2Token1BalanceAfter = token1.balanceOf(address(this));
-        uint256 route2Token1Received = route2Token1BalanceAfter - route2Token1BalanceBefore;
-
-        // swap route2Token1Received in ss pool
-        uint256 route2Token2BalanceBefore = token2.balanceOf(address(this));
-        bool isZeroForOneOfRout2SS = address(token1) < address(token2);
-        stableSwapPair.exchange(isZeroForOneOfRout2SS ? 0 : 1, isZeroForOneOfRout2SS ? 1 : 0, route2Token1Received, 0);
-        uint256 route2Token2BalanceAfter = token2.balanceOf(address(this));
-        uint256 route2Token2Received = route2Token2BalanceAfter - route2Token2BalanceBefore;
-
-        // swap route2Token2Received in v2 pool
-        uint256 route2WethBalanceBefore = weth.balanceOf(address(this));
-        _swapV2(address(token2), address(weth), route2Token2Received);
-        uint256 route2WethBalanceAfter = weth.balanceOf(address(this));
-        uint256 route2WethReceived = route2WethBalanceAfter - route2WethBalanceBefore;
-        // not exactly equal , but difference is very small, less than 1/1000000
-        assertApproxEqRel(route2WethReceived, amountOutOfRoute2, 1e18 / 1000000);
-
-        // route 3: path 3: token2 -> weth, v2 pool
-        uint256 route3WethBalanceBefore = weth.balanceOf(address(this));
-        _swapV2(address(token2), address(weth), 1 ether);
-        uint256 route3WethBalanceAfter = weth.balanceOf(address(this));
-        uint256 route3WethReceived = route3WethBalanceAfter - route3WethBalanceBefore;
-        // not exactly equal , but difference is very small, less than 1/100000
-        assertApproxEqRel(route3WethReceived, amountOutOfRoute3, 1e18 / 100000);
-    }
-
-    // token0 -> token1 -> token2
-    // infinity CL Pool -> SS Pool
-    function testQuoteMixedTwoHops_InfiCl_SS() public {
-        address[] memory paths = new address[](3);
-        paths[0] = address(token0);
-        paths[1] = address(token1);
-        paths[2] = address(token2);
-
-        bytes memory actions = new bytes(2);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
-        actions[1] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](2);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
-        params[1] = new bytes(0);
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 996169927245114903);
-        assertGt(gasEstimate, 130000);
-        assertLt(gasEstimate, 140000);
-    }
-
-    // token0 -> token1 -> token2 -> WETH
-    // infinity CL Pool -> SS Pool -> V3 Pool
-    function testQuoteMixedThreeHops_InfiCl_SS_V3() public {
-        address[] memory paths = new address[](4);
-        paths[0] = address(token0);
-        paths[1] = address(token1);
-        paths[2] = address(token2);
-        paths[3] = address(weth);
-
-        bytes memory actions = new bytes(3);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
-        actions[1] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-        actions[2] = bytes1(uint8(MixedQuoterActions.V3_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](3);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
-        params[1] = new bytes(0);
-        uint24 fee = 500;
-        params[2] = abi.encode(fee);
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 995177668263126217);
-        assertGt(gasEstimate, 260000);
-        assertLt(gasEstimate, 270000);
-    }
-
-    // token0 -> token1 -> token2 -> token3 -> token4
-    // infinity CL Pool -> SS Pool -> V2 Pool -> infinity Bin Pool
-    function testQuoteMixedFourHops_InfiCl_SS_V2_InfiBin() public {
-        address[] memory paths = new address[](5);
-        paths[0] = address(token0);
-        paths[1] = address(token1);
-        paths[2] = address(token2);
-        paths[3] = address(token3);
-        paths[4] = address(token4);
-
-        bytes memory actions = new bytes(4);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
-        actions[1] = bytes1(uint8(MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE));
-        actions[2] = bytes1(uint8(MixedQuoterActions.V2_EXACT_INPUT_SINGLE));
-        actions[3] = bytes1(uint8(MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE));
-
-        bytes[] memory params = new bytes[](4);
-        params[0] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKey, hookData: ZERO_BYTES}));
-        params[1] = new bytes(0);
-        params[2] = new bytes(0);
-        params[3] =
-            abi.encode(IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: binPoolKey, hookData: ZERO_BYTES}));
-
-        (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
-
-        assertEq(amountOut, 901152761185198407);
-        assertGt(gasEstimate, 180000);
-        assertLt(gasEstimate, 200000);
-    }
-
     // token2 -> WETH -> token1
-    // V3 WETH Pool -> infinity Native Pool
-    function testQuoteMixed_ConvertWETHToNative_V3WETHPair_InfiCLNativePair() public {
+    // V3 WETH Pool -> v4 Native Pool
+    function testQuoteMixed_ConvertWETHToNative_V3WETHPair_V4CLNativePair() public {
         address[] memory paths = new address[](3);
         paths[0] = address(token2);
         paths[1] = address(weth);
@@ -1527,13 +865,13 @@ contract MixedQuoterTest is
 
         bytes memory actions = new bytes(2);
         actions[0] = bytes1(uint8(MixedQuoterActions.V3_EXACT_INPUT_SINGLE));
-        actions[1] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[1] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](2);
         uint24 fee = 500;
         params[0] = abi.encode(fee);
         params[1] = abi.encode(
-            IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKeyWithNativeToken, hookData: ZERO_BYTES})
+            IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKeyWithNativeToken, hookData: ZERO_BYTES})
         );
 
         (uint256 amountOut, uint256 gasEstimate) = mixedQuoter.quoteMixedExactInput(paths, actions, params, 1 ether);
@@ -1544,20 +882,20 @@ contract MixedQuoterTest is
     }
 
     // token1 -> address(0) -> token2
-    // infinity CL Native Pool -> V3 WETH Pool
-    function testQuoteMixed_ConvertNativeToWETH_InfiCLNativePair_V3WETHPair() public {
+    // v4 CL Native Pool -> V3 WETH Pool
+    function testQuoteMixed_ConvertNativeToWETH_V4CLNativePair_V3WETHPair() public {
         address[] memory paths = new address[](3);
         paths[0] = address(token1);
         paths[1] = address(0);
         paths[2] = address(token2);
 
         bytes memory actions = new bytes(2);
-        actions[0] = bytes1(uint8(MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE));
+        actions[0] = bytes1(uint8(MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE));
         actions[1] = bytes1(uint8(MixedQuoterActions.V3_EXACT_INPUT_SINGLE));
 
         bytes[] memory params = new bytes[](2);
         params[0] = abi.encode(
-            IMixedQuoter.QuoteMixedInfiExactInputSingleParams({poolKey: poolKeyWithNativeToken, hookData: ZERO_BYTES})
+            IMixedQuoter.QuoteMixedV4ExactInputSingleParams({poolKey: poolKeyWithNativeToken, hookData: ZERO_BYTES})
         );
         uint24 fee = 500;
         params[1] = abi.encode(fee);

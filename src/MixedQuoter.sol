@@ -2,16 +2,14 @@
 // Copyright (C) 2024 PancakeSwap
 pragma solidity 0.8.26;
 
-import {PoolKey} from "infinity-core/src/types/PoolKey.sol";
-import {CurrencyLibrary, Currency, equals} from "infinity-core/src/types/Currency.sol";
+import {PoolKey} from "v4-core/src/types/PoolKey.sol";
+import {CurrencyLibrary, Currency, equals} from "v4-core/src/types/Currency.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {TickMath} from "infinity-core/src/pool-cl/libraries/TickMath.sol";
+import {TickMath} from "v4-core/src/pool-cl/libraries/TickMath.sol";
 import {IQuoter} from "./interfaces/IQuoter.sol";
 import {ICLQuoter} from "./pool-cl/interfaces/ICLQuoter.sol";
-import {IBinQuoter} from "./pool-bin/interfaces/IBinQuoter.sol";
 import {IPancakeV3Pool} from "./interfaces/external/IPancakeV3Pool.sol";
 import {IPancakeV3SwapCallback} from "./interfaces/external/IPancakeV3SwapCallback.sol";
-import {IStableSwap} from "./interfaces/external/IStableSwap.sol";
 import {V3PoolTicksCounter} from "./libraries/external/V3PoolTicksCounter.sol";
 import {V3SmartRouterHelper} from "./libraries/external/V3SmartRouterHelper.sol";
 import {IMixedQuoter} from "./interfaces/IMixedQuoter.sol";
@@ -19,7 +17,7 @@ import {MixedQuoterActions} from "./libraries/MixedQuoterActions.sol";
 import {MixedQuoterRecorder} from "./libraries/MixedQuoterRecorder.sol";
 import {Multicall} from "./base/Multicall.sol";
 
-/// @title Provides on chain quotes for infinity, V3, V2, Stable and MixedRoute exact input swaps
+/// @title Provides on chain quotes for V4, V3, V2 and MixedRoute exact input swaps
 /// @notice Allows getting the expected amount out for a given swap without executing the swap
 /// @notice Does not support exact output swaps since using the contract balance between exactOut swaps is not supported
 /// @dev These functions are not gas efficient and should _not_ be called on chain. Instead, optimistically execute
@@ -33,31 +31,25 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
     address public immutable WETH9;
     address public immutable factoryV3;
     address public immutable factoryV2;
-    address public immutable factoryStable;
 
     ICLQuoter public immutable clQuoter;
-    IBinQuoter public immutable binQuoter;
 
     constructor(
         address _factoryV3,
         address _factoryV2,
-        address _factoryStable,
         address _WETH9,
-        ICLQuoter _clQuoter,
-        IBinQuoter _binQuoter
+        ICLQuoter _clQuoter
     ) {
         if (
-            _factoryV3 == ZERO_ADDRESS || _factoryV2 == ZERO_ADDRESS || _factoryStable == ZERO_ADDRESS
-                || _WETH9 == ZERO_ADDRESS || address(_clQuoter) == ZERO_ADDRESS || address(_binQuoter) == ZERO_ADDRESS
+            _factoryV3 == ZERO_ADDRESS || _factoryV2 == ZERO_ADDRESS
+                || _WETH9 == ZERO_ADDRESS || address(_clQuoter) == ZERO_ADDRESS 
         ) {
             revert INVALID_ADDRESS();
         }
         factoryV3 = _factoryV3;
-        WETH9 = _WETH9;
         factoryV2 = _factoryV2;
-        factoryStable = _factoryStable;
+        WETH9 = _WETH9;
         clQuoter = _clQuoter;
-        binQuoter = _binQuoter;
     }
 
     /**
@@ -180,24 +172,6 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
     }
 
     /**
-     * Stable *************************************************
-     */
-
-    /// @dev Fetch an exactIn quote for a Stable pair on chain
-    function quoteExactInputSingleStable(QuoteExactInputSingleStableParams memory params)
-        public
-        view
-        override
-        returns (uint256 amountOut, uint256 gasEstimate)
-    {
-        uint256 gasBefore = gasleft();
-        (uint256 i, uint256 j, address swapContract) =
-            V3SmartRouterHelper.getStableInfo(factoryStable, params.tokenIn, params.tokenOut, params.flag);
-        amountOut = IStableSwap(swapContract).get_dy(i, j, params.amountIn);
-        gasEstimate = gasBefore - gasleft();
-    }
-
-    /**
      * Mixed *************************************************
      */
     /// @dev All swap results will influence the outcome of subsequent swaps within the same pool
@@ -221,7 +195,7 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
 
     /// @dev if withContext is false, each swap is isolated and does not influence the outcome of subsequent swaps within the same pool
     /// @dev if withContext is true, all swap results will influence the outcome of subsequent swaps within the same pool
-    /// @dev if withContext is true, non-infinity pools (v3, v2, ss) only support one swap direction for same pool
+    /// @dev if withContext is true, non-v4 pools (v3, v2) only support one swap direction for same pool
     function quoteMixedExactInputWithContext(
         address[] calldata paths,
         bytes calldata actions,
@@ -302,12 +276,12 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
                     MixedQuoterRecorder.setPoolSwapTokenAccumulation(poolHash, amountIn, swapAmountOut, zeroForOne);
                     amountIn = swapAmountOut - accAmountOut;
                 }
-            } else if (action == MixedQuoterActions.INFI_CL_EXACT_INPUT_SINGLE) {
-                QuoteMixedInfiExactInputSingleParams memory clParams =
-                    abi.decode(params[actionIndex], (QuoteMixedInfiExactInputSingleParams));
-                (tokenIn, tokenOut) = convertWETHToInfiNativeCurrency(clParams.poolKey, tokenIn, tokenOut);
+            } else if (action == MixedQuoterActions.V4_CL_EXACT_INPUT_SINGLE) {
+                QuoteMixedV4ExactInputSingleParams memory clParams =
+                    abi.decode(params[actionIndex], (QuoteMixedV4ExactInputSingleParams));
+                (tokenIn, tokenOut) = convertWETHToV4NativeCurrency(clParams.poolKey, tokenIn, tokenOut);
                 bool zeroForOne = tokenIn < tokenOut;
-                checkInfiPoolKeyCurrency(clParams.poolKey, zeroForOne, tokenIn, tokenOut);
+                checkV4PoolKeyCurrency(clParams.poolKey, zeroForOne, tokenIn, tokenOut);
 
                 IQuoter.QuoteExactSingleParams memory swapParams = IQuoter.QuoteExactSingleParams({
                     poolKey: clParams.poolKey,
@@ -315,10 +289,10 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
                     exactAmount: amountIn.toUint128(),
                     hookData: clParams.hookData
                 });
-                // will execute all swap history of same infinity pool in one transaction if withContext is true
+                // will execute all swap history of same v4 pool in one transaction if withContext is true
                 if (withContext) {
-                    bytes32 poolHash = MixedQuoterRecorder.getInfiCLPoolHash(clParams.poolKey);
-                    bytes memory swapListBytes = MixedQuoterRecorder.getInfiPoolSwapList(poolHash);
+                    bytes32 poolHash = MixedQuoterRecorder.getV4CLPoolHash(clParams.poolKey);
+                    bytes memory swapListBytes = MixedQuoterRecorder.getV4PoolSwapList(poolHash);
                     IQuoter.QuoteExactSingleParams[] memory swapHistoryList;
                     uint256 swapHistoryListLength;
                     if (swapListBytes.length > 0) {
@@ -335,95 +309,11 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
 
                     (amountIn, gasEstimateForCurAction) = clQuoter.quoteExactInputSingleList(swapList);
                     swapListBytes = abi.encode(swapList);
-                    MixedQuoterRecorder.setInfiPoolSwapList(poolHash, swapListBytes);
+                    MixedQuoterRecorder.setV4PoolSwapList(poolHash, swapListBytes);
                 } else {
                     (amountIn, gasEstimateForCurAction) = clQuoter.quoteExactInputSingle(swapParams);
                 }
-            } else if (action == MixedQuoterActions.INFI_BIN_EXACT_INPUT_SINGLE) {
-                QuoteMixedInfiExactInputSingleParams memory binParams =
-                    abi.decode(params[actionIndex], (QuoteMixedInfiExactInputSingleParams));
-                (tokenIn, tokenOut) = convertWETHToInfiNativeCurrency(binParams.poolKey, tokenIn, tokenOut);
-                bool zeroForOne = tokenIn < tokenOut;
-                checkInfiPoolKeyCurrency(binParams.poolKey, zeroForOne, tokenIn, tokenOut);
-
-                IQuoter.QuoteExactSingleParams memory swapParams = IQuoter.QuoteExactSingleParams({
-                    poolKey: binParams.poolKey,
-                    zeroForOne: zeroForOne,
-                    exactAmount: amountIn.toUint128(),
-                    hookData: binParams.hookData
-                });
-                // will execute all swap history of same infinity pool in one transaction if withContext is true
-                if (withContext) {
-                    bytes32 poolHash = MixedQuoterRecorder.getInfiBinPoolHash(binParams.poolKey);
-                    bytes memory swapListBytes = MixedQuoterRecorder.getInfiPoolSwapList(poolHash);
-                    IQuoter.QuoteExactSingleParams[] memory swapHistoryList;
-                    uint256 swapHistoryListLength;
-                    if (swapListBytes.length > 0) {
-                        swapHistoryList = abi.decode(swapListBytes, (IQuoter.QuoteExactSingleParams[]));
-
-                        swapHistoryListLength = swapHistoryList.length;
-                    }
-                    IQuoter.QuoteExactSingleParams[] memory swapList =
-                        new IQuoter.QuoteExactSingleParams[](swapHistoryListLength + 1);
-                    for (uint256 i = 0; i < swapHistoryListLength; i++) {
-                        swapList[i] = swapHistoryList[i];
-                    }
-                    swapList[swapHistoryListLength] = swapParams;
-
-                    (amountIn, gasEstimateForCurAction) = binQuoter.quoteExactInputSingleList(swapList);
-                    swapListBytes = abi.encode(swapList);
-                    MixedQuoterRecorder.setInfiPoolSwapList(poolHash, swapListBytes);
-                } else {
-                    (amountIn, gasEstimateForCurAction) = binQuoter.quoteExactInputSingle(swapParams);
-                }
-            } else if (action == MixedQuoterActions.SS_2_EXACT_INPUT_SINGLE) {
-                (tokenIn, tokenOut) = convertNativeToWETH(tokenIn, tokenOut);
-                // params[actionIndex] is zero bytes
-
-                if (!withContext) {
-                    (amountIn, gasEstimateForCurAction) = quoteExactInputSingleStable(
-                        QuoteExactInputSingleStableParams({
-                            tokenIn: tokenIn,
-                            tokenOut: tokenOut,
-                            amountIn: amountIn,
-                            flag: 2
-                        })
-                    );
-                } else {
-                    bool zeroForOne = tokenIn < tokenOut;
-                    bytes32 poolHash = MixedQuoterRecorder.getSSPoolHash(tokenIn, tokenOut);
-                    // update stable pool swap direction, only allow one direction in one transaction
-                    MixedQuoterRecorder.setAndCheckSwapDirection(poolHash, zeroForOne);
-                    (uint256 accAmountIn, uint256 accAmountOut) =
-                        MixedQuoterRecorder.getPoolSwapTokenAccumulation(poolHash, zeroForOne);
-                    uint256 swapAmountOut;
-                    amountIn += accAmountIn;
-                    (swapAmountOut, gasEstimateForCurAction) = quoteExactInputSingleStable(
-                        QuoteExactInputSingleStableParams({
-                            tokenIn: tokenIn,
-                            tokenOut: tokenOut,
-                            amountIn: amountIn,
-                            flag: 2
-                        })
-                    );
-                    MixedQuoterRecorder.setPoolSwapTokenAccumulation(poolHash, amountIn, swapAmountOut, zeroForOne);
-                    amountIn = swapAmountOut - accAmountOut;
-                }
-            } else if (action == MixedQuoterActions.SS_3_EXACT_INPUT_SINGLE) {
-                /// @dev PCS do not support three pool stable swap, so will skip context mode
-                (tokenIn, tokenOut) = convertNativeToWETH(tokenIn, tokenOut);
-                // params[actionIndex] is zero bytes
-                (amountIn, gasEstimateForCurAction) = quoteExactInputSingleStable(
-                    QuoteExactInputSingleStableParams({
-                        tokenIn: tokenIn,
-                        tokenOut: tokenOut,
-                        amountIn: amountIn,
-                        flag: 3
-                    })
-                );
-            } else {
-                revert UnsupportedAction(action);
-            }
+            } 
             gasEstimate += gasEstimateForCurAction;
         }
 
@@ -431,7 +321,7 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
     }
 
     /// @dev Check if the poolKey currency matches the tokenIn and tokenOut
-    function checkInfiPoolKeyCurrency(PoolKey memory poolKey, bool isZeroForOne, address tokenIn, address tokenOut)
+    function checkV4PoolKeyCurrency(PoolKey memory poolKey, bool isZeroForOne, address tokenIn, address tokenOut)
         private
         pure
     {
@@ -449,10 +339,10 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
         }
     }
 
-    /// @notice Convert WETH to native currency for infinity pools
-    /// @dev for example, quote route are v3 WETH pool[token0, WETH] and infinity native pool[NATIVE,token1]
-    /// paths is [token0, WETH, token1], we need to convert WETH to NATIVE when quote infinity pool
-    function convertWETHToInfiNativeCurrency(PoolKey memory poolKey, address tokenIn, address tokenOut)
+    /// @notice Convert WETH to native currency for v4 pools
+    /// @dev for example, quote route are v3 WETH pool[token0, WETH] and v4 native pool[NATIVE,token1]
+    /// paths is [token0, WETH, token1], we need to convert WETH to NATIVE when quote v4 pool
+    function convertWETHToV4NativeCurrency(PoolKey memory poolKey, address tokenIn, address tokenOut)
         private
         view
         returns (address, address)
@@ -468,8 +358,8 @@ contract MixedQuoter is IMixedQuoter, IPancakeV3SwapCallback, Multicall {
         return (tokenIn, tokenOut);
     }
 
-    /// @dev Convert native currency to WETH for Non-Infinity pools.
-    /// For example, quote route are infinity native pool[NATIVE, token0] and v3 WETH pool[WETH, token1].
+    /// @dev Convert native currency to WETH for Non-V4 pools.
+    /// For example, quote route are v4 native pool[NATIVE, token0] and v3 WETH pool[WETH, token1].
     //// paths is [token0, NATIVE, token1], we need to convert NATIVE to WETH when quote v3 pool
     function convertNativeToWETH(address tokenIn, address tokenOut) private view returns (address, address) {
         if (Currency.wrap(tokenIn).isNative()) {

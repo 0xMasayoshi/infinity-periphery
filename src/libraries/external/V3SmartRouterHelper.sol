@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma solidity ^0.8.0;
 
-import {IStableSwapFactory} from "../../interfaces/external/IStableSwapFactory.sol";
 import {IPancakePair} from "../../interfaces/external/IPancakePair.sol";
 import {IPancakeV3Pool} from "../../interfaces/external/IPancakeV3Pool.sol";
 import {IPancakeFactory} from "../../interfaces/external/IPancakeFactory.sol";
@@ -9,40 +8,6 @@ import {IPancakeV3Factory} from "../../interfaces/external/IPancakeV3Factory.sol
 
 /// @dev Copy from https://github.com/pancakeswap/pancake-v3-contracts/blob/main/projects/router/contracts/libraries/SmartRouterHelper.sol
 library V3SmartRouterHelper {
-    /**
-     * Stable *************************************************
-     */
-
-    // get the pool info in stable swap
-    function getStableInfo(address stableSwapFactory, address input, address output, uint256 flag)
-        internal
-        view
-        returns (uint256 i, uint256 j, address swapContract)
-    {
-        if (flag == 2) {
-            IStableSwapFactory.StableSwapPairInfo memory info =
-                IStableSwapFactory(stableSwapFactory).getPairInfo(input, output);
-            i = input == info.token0 ? 0 : 1;
-            j = (i == 0) ? 1 : 0;
-            swapContract = info.swapContract;
-        } else if (flag == 3) {
-            IStableSwapFactory.StableSwapThreePoolPairInfo memory info =
-                IStableSwapFactory(stableSwapFactory).getThreePoolPairInfo(input, output);
-
-            if (input == info.token0) i = 0;
-            else if (input == info.token1) i = 1;
-            else if (input == info.token2) i = 2;
-
-            if (output == info.token0) j = 0;
-            else if (output == info.token1) j = 1;
-            else if (output == info.token2) j = 2;
-
-            swapContract = info.swapContract;
-        }
-
-        require(swapContract != address(0), "getStableInfo: invalid pool address");
-    }
-
     /**
      * V2 *************************************************
      */

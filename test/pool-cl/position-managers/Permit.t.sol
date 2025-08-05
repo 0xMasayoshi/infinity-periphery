@@ -3,15 +3,15 @@ pragma solidity ^0.8.24;
 
 import "forge-std/Test.sol";
 
-import {CLPoolManager} from "infinity-core/src/pool-cl/CLPoolManager.sol";
-import {ICLPoolManager} from "infinity-core/src/pool-cl/interfaces/ICLPoolManager.sol";
-import {IHooks} from "infinity-core/src/interfaces/IHooks.sol";
-import {Currency, CurrencyLibrary} from "infinity-core/src/types/Currency.sol";
-import {PoolId, PoolIdLibrary} from "infinity-core/src/types/PoolId.sol";
-import {PoolKey} from "infinity-core/src/types/PoolKey.sol";
+import {CLPoolManager} from "v4-core/src/pool-cl/CLPoolManager.sol";
+import {ICLPoolManager} from "v4-core/src/pool-cl/interfaces/ICLPoolManager.sol";
+import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
+import {Currency, CurrencyLibrary} from "v4-core/src/types/Currency.sol";
+import {PoolId, PoolIdLibrary} from "v4-core/src/types/PoolId.sol";
+import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {FixedPointMathLib} from "solmate/src/utils/FixedPointMathLib.sol";
 import {SignatureVerification} from "permit2/src/libraries/SignatureVerification.sol";
-import {IVault} from "infinity-core/src/interfaces/IVault.sol";
+import {IVault} from "v4-core/src/interfaces/IVault.sol";
 
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {IERC721Permit} from "../../../src/pool-cl/interfaces/IERC721Permit.sol";
@@ -64,7 +64,7 @@ contract PermitTest is Test, PosmTestSetup {
             keccak256(
                 abi.encode(
                     keccak256("EIP712Domain(string name,uint256 chainId,address verifyingContract)"),
-                    keccak256("Pancakeswap Infinity Positions NFT"), // storage is private on EIP712.sol so we need to hardcode these
+                    keccak256("SushiSwap V4 CL Positions NFT-V1"), // storage is private on EIP712.sol so we need to hardcode these
                     block.chainid,
                     address(lpm)
                 )

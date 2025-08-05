@@ -1,0 +1,11 @@
+{
+  "lib/permit2": {
+    "rev": "cc8b7c0715a5916ee1a1c6c3640d98e06326ead6"
+  },
+  "lib/tochi": {
+    "rev": "3a3a0cbe3d866e78f1cff538c7bca05670a10234"
+  },
+  "lib/v4-core": {
+    "rev": "ded87929e0d78b766a62e367d221a73403db382f"
+  }
+}

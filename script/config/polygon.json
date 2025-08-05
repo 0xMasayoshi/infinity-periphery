@@ -1,0 +1,17 @@
+{
+  "owner": "",
+  "permit2": "",
+  "weth": "",
+  "vault": "",
+  "clPoolManager": "",
+  "clPositionDescriptorTokenUri": "https://",
+  "clPositionDescriptor": "",
+  "clPositionManagerUnsubscribeGasLimit": 300000,
+  "clPositionManager": "",
+  "clQuoter": "",
+  "clMigrator": "",
+  "factoryV3": "",
+  "factoryV2": "",
+  "mixedQuoter": "",
+  "clTickLens": ""
+}

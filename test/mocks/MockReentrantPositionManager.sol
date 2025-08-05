@@ -2,20 +2,19 @@
 pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
-import {PoolKey} from "infinity-core/src/types/PoolKey.sol";
-import {Currency} from "infinity-core/src/types/Currency.sol";
-import {IHooks} from "infinity-core/src/interfaces/IHooks.sol";
-import {IPoolManager} from "infinity-core/src/interfaces/IPoolManager.sol";
-import {ICLPoolManager} from "infinity-core/src/pool-cl/interfaces/ICLPoolManager.sol";
+import {PoolKey} from "v4-core/src/types/PoolKey.sol";
+import {Currency} from "v4-core/src/types/Currency.sol";
+import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "v4-core/src/interfaces/IPoolManager.sol";
+import {ICLPoolManager} from "v4-core/src/pool-cl/interfaces/ICLPoolManager.sol";
 import {IAllowanceTransfer} from "permit2/src/interfaces/IAllowanceTransfer.sol";
-import {IBinMigrator, IBaseMigrator} from "../../src/pool-bin/interfaces/IBinMigrator.sol";
+import {IBaseMigrator} from "../../src/interfaces/IBaseMigrator.sol";
 import {ICLMigrator} from "../../src/pool-cl/interfaces/ICLMigrator.sol";
 
 /// @title MockReentrantPositionManager
 /// @notice This contract is used to test reentrancy in PositionManager
 /// @dev Can add more reentrant types if needed
 contract MockReentrantPositionManager is Test {
-    IBinMigrator public binMigrator;
     ICLMigrator public clMigrator;
     IAllowanceTransfer public immutable permit2;
 
@@ -23,8 +22,6 @@ contract MockReentrantPositionManager is Test {
     ICLPoolManager public clPoolManager;
 
     enum ReentrantType {
-        BinMigrateFromV3,
-        BinMigrateFromV2,
         CLMigrateFromV3,
         CLMigrateFromV2
     }
@@ -35,10 +32,6 @@ contract MockReentrantPositionManager is Test {
         permit2 = _permit2;
     }
 
-    // need to set the binMigrator after binMigrator is deployed
-    function setBinMigrator(IBinMigrator _migrator) external {
-        binMigrator = _migrator;
-    }
 
     // need to set clMigrator after clMigrator is deployed
     function setCLMigrator(ICLMigrator _migrator) external {
@@ -55,22 +48,16 @@ contract MockReentrantPositionManager is Test {
     }
 
     function modifyLiquidities(bytes calldata, uint256) external payable {
-        IBinMigrator.InfiBinPoolParams memory infiBinPoolParams = _generateMockInfiBinPoolParams();
-
-        ICLMigrator.InfiCLPoolParams memory infiCLPoolParams = _generateMockInfiCLPoolParams();
+        ICLMigrator.V4CLPoolParams memory v4CLPoolParams = _generateMockV4CLPoolParams();
 
         IBaseMigrator.V3PoolParams memory v3PoolParams = _generateMockV3PoolParams();
 
         IBaseMigrator.V2PoolParams memory v2PoolParams = _generateMockV2PoolParams();
         // Mock data can fulfill the requirement because it will trigger ContractLocked revert before any operations are executed
-        if (reentrantType == ReentrantType.BinMigrateFromV2) {
-            binMigrator.migrateFromV2(v2PoolParams, infiBinPoolParams, 0, 0);
-        } else if (reentrantType == ReentrantType.BinMigrateFromV3) {
-            binMigrator.migrateFromV3(v3PoolParams, infiBinPoolParams, 0, 0);
-        } else if (reentrantType == ReentrantType.CLMigrateFromV2) {
-            clMigrator.migrateFromV2(v2PoolParams, infiCLPoolParams, 0, 0);
+       if (reentrantType == ReentrantType.CLMigrateFromV2) {
+            clMigrator.migrateFromV2(v2PoolParams, v4CLPoolParams, 0, 0);
         } else if (reentrantType == ReentrantType.CLMigrateFromV3) {
-            clMigrator.migrateFromV3(v3PoolParams, infiCLPoolParams, 0, 0);
+            clMigrator.migrateFromV3(v3PoolParams, v4CLPoolParams, 0, 0);
         }
     }
 
@@ -85,24 +72,8 @@ contract MockReentrantPositionManager is Test {
         });
     }
 
-    function _generateMockInfiBinPoolParams() internal returns (IBinMigrator.InfiBinPoolParams memory) {
-        return IBinMigrator.InfiBinPoolParams({
-            poolKey: _generateMockPoolKey(),
-            amount0Max: type(uint128).max,
-            amount1Max: type(uint128).max,
-            activeIdDesired: 0,
-            idSlippage: 0,
-            deltaIds: new int256[](0),
-            distributionX: new uint256[](0),
-            distributionY: new uint256[](0),
-            to: address(0),
-            deadline: 0,
-            hookData: new bytes(0)
-        });
-    }
-
-    function _generateMockInfiCLPoolParams() internal returns (ICLMigrator.InfiCLPoolParams memory) {
-        return ICLMigrator.InfiCLPoolParams({
+    function _generateMockV4CLPoolParams() internal returns (ICLMigrator.V4CLPoolParams memory) {
+        return ICLMigrator.V4CLPoolParams({
             poolKey: _generateMockPoolKey(),
             tickLower: 0,
             tickUpper: 0,

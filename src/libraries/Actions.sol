@@ -46,17 +46,4 @@ library Actions {
     /// @dev this is not supported in the position manager or router
     uint256 internal constant MINT_6909 = 0x17;
     uint256 internal constant BURN_6909 = 0x18;
-
-    // bin-pool actions
-    // liquidity actions
-    uint256 internal constant BIN_ADD_LIQUIDITY = 0x19;
-    uint256 internal constant BIN_REMOVE_LIQUIDITY = 0x1a;
-    uint256 internal constant BIN_ADD_LIQUIDITY_FROM_DELTAS = 0x1b;
-    // swapping
-    uint256 internal constant BIN_SWAP_EXACT_IN_SINGLE = 0x1c;
-    uint256 internal constant BIN_SWAP_EXACT_IN = 0x1d;
-    uint256 internal constant BIN_SWAP_EXACT_OUT_SINGLE = 0x1e;
-    uint256 internal constant BIN_SWAP_EXACT_OUT = 0x1f;
-    // donate
-    uint256 internal constant BIN_DONATE = 0x20;
 }
